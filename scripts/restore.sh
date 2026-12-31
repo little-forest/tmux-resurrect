@@ -380,6 +380,31 @@ cleanup_restored_pane_contents() {
 	fi
 }
 
+# Only one restore per tmux server at a time. Two restores running at once race
+# (pane missing -> window exists -> split-window) and leave extra panes squashed
+# to one line, e.g. when tmux-continuum's auto-restore fires twice at login.
+# Keyed on the socket path, not the server pid: a restore started by a server
+# that has since exited still restores into the new server on the same socket.
+# macOS has no flock command, so perl makes the same flock(2) call there. The lock
+# belongs to the open file, so it outlives perl and is held while fd 9 is open.
+# With neither tool, or if the lock file can't be created, restore runs unlocked.
+acquire_restore_lock() {
+	if [ -z "$TMUX" ]; then
+		return 0
+	fi
+	{ exec 9>"${TMUX%%,*}.resurrect-restore.lock"; } 2>/dev/null || return 0
+	if command -v flock >/dev/null 2>&1; then
+		flock -n 9
+	elif command -v perl >/dev/null 2>&1; then
+		# exit 1 only if another process holds the lock, not on other errors
+		perl -MFcntl=:flock -MErrno=EWOULDBLOCK -e '
+			open(my $fh, ">&=", 9) or exit 0;
+			exit(!flock($fh, LOCK_EX | LOCK_NB) && $! == EWOULDBLOCK ? 1 : 0);
+		' 2>/dev/null
+		[ $? -ne 1 ]
+	fi
+}
+
 main() {
 	if supported_tmux_version_ok && check_saved_session_exists; then
 		start_spinner "Restoring..." "Tmux restore complete!"
@@ -401,4 +426,7 @@ main() {
 		display_message "Tmux restore complete!"
 	fi
 }
-main
+acquire_restore_lock || exit 0 # another restore is running
+# The restore runs in a subshell without the lock's fd, so processes it starts (a
+# hook's background job, a tmux server) don't inherit the lock and keep it held.
+(exec 9>&-; main)
