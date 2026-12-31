@@ -23,7 +23,7 @@ full_command() {
 		# normally the PID is a shell. return the child that has an associated controlling terminal.
 		child=$(ps -ao "ppid,args" |
 			sed "s/^ *//" |
-			grep "^${PANE_PID}" |
+			grep "^${PANE_PID}[[:space:]]" |
 			cut -d' ' -f2-)
 		if [ "$child" ]; then
 			printf %s "$child"
