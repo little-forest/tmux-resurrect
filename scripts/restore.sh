@@ -385,13 +385,24 @@ cleanup_restored_pane_contents() {
 # to one line, e.g. when tmux-continuum's auto-restore fires twice at login.
 # Keyed on the socket path, not the server pid: a restore started by a server
 # that has since exited still restores into the new server on the same socket.
-# Without flock, or if the lock file can't be created, restore runs unlocked.
+# macOS has no flock command, so perl makes the same flock(2) call there. The lock
+# belongs to the open file, so it outlives perl and is held while fd 9 is open.
+# With neither tool, or if the lock file can't be created, restore runs unlocked.
 acquire_restore_lock() {
-	if [ -z "$TMUX" ] || ! command -v flock >/dev/null 2>&1; then
+	if [ -z "$TMUX" ]; then
 		return 0
 	fi
 	{ exec 9>"${TMUX%%,*}.resurrect-restore.lock"; } 2>/dev/null || return 0
-	flock -n 9
+	if command -v flock >/dev/null 2>&1; then
+		flock -n 9
+	elif command -v perl >/dev/null 2>&1; then
+		# exit 1 only if another process holds the lock, not on other errors
+		perl -MFcntl=:flock -MErrno=EWOULDBLOCK -e '
+			open(my $fh, ">&=", 9) or exit 0;
+			exit(!flock($fh, LOCK_EX | LOCK_NB) && $! == EWOULDBLOCK ? 1 : 0);
+		' 2>/dev/null
+		[ $? -ne 1 ]
+	fi
 }
 
 main() {
