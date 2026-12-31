@@ -4,6 +4,10 @@
 - Remove deprecated "restoring shell history" feature.
 - Run only one restore at a time per tmux server. Concurrent restores (e.g. a
   double auto-restore at login) raced and left extra panes squashed to one line.
+- Fix pane directories when restoring into a window that already has some of its
+  panes: missing panes are now added after the existing ones.
+- Fix saving directories that contain consecutive spaces.
+- `ps` save strategy: don't save an idle shell as a command to restore.
 
 ### v4.0.0, 2022-04-10
 - Proper handling of `automatic-rename` window option.

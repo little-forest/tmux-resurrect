@@ -174,17 +174,27 @@ new_session() {
 	fi
 }
 
+last_pane_id() {
+	local session_name="$1"
+	local window_number="$2"
+	tmux list-panes -t "${session_name}:${window_number}" -F "#{pane_id}" | tail -n 1
+}
+
+# The last pane is split, not the active one: a new pane gets the index after the
+# pane it was split from, so splitting any other pane renumbers the panes after it
+# and they no longer match the saved indexes.
 new_pane() {
 	local session_name="$1"
 	local window_number="$2"
 	local dir="$3"
 	local pane_index="$4"
 	local pane_id="${session_name}:${window_number}.${pane_index}"
+	local split_target="$(last_pane_id "$session_name" "$window_number")"
 	if is_restoring_pane_contents && pane_contents_file_exists "$pane_id"; then
 		local pane_creation_command="$(pane_creation_command "$session_name" "$window_number" "$pane_index")"
-		tmux split-window -t "${session_name}:${window_number}" -c "$dir" "$pane_creation_command"
+		tmux split-window -t "$split_target" -c "$dir" "$pane_creation_command"
 	else
-		tmux split-window -t "${session_name}:${window_number}" -c "$dir"
+		tmux split-window -t "$split_target" -c "$dir"
 	fi
 	# minimize window so more panes can fit
 	tmux resize-pane -t "${session_name}:${window_number}" -U "999"
